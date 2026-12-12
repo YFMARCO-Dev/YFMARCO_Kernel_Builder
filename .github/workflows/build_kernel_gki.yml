@@ -59,8 +59,8 @@ jobs:
     permissions: write-all
     defaults:
       run:
-       shell: bash
-       working-directory: ${{ github.workspace }}
+        shell: bash
+        working-directory: ${{ github.workspace }}
 
     steps:
       - name: Set-up environment
@@ -70,7 +70,7 @@ jobs:
           sudo apt-get install -y build-essential bc gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi libssl-dev libfl-dev
           sudo apt-get install -y curl git ftp lftp wget libarchive-tools ccache python-is-python3
           sudo apt-get install -y zip unzip tar gzip bzip2 rar unrar cpio jq python3-pip
-          
+
       - name: Cloning Kernel Source
         run: |
           git clone --single-branch --depth=1 --no-tags https://$(printf %s "${{ secrets.KERNEL_USERNAME }}" | python -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.stdin.read().strip(), safe=""))'):$(printf %s "${{ secrets.KERNEL_TOKEN }}" | python -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.stdin.read().strip(), safe=""))')@$(echo "${{ github.event.inputs.KERNEL_SOURCE }}" | sed 's~https://~~') -b ${{ github.event.inputs.KERNEL_BRANCH }} ${{ github.workspace }}/kernel
@@ -108,17 +108,17 @@ jobs:
           fi
 
           echo "KernelSU-Next integration verified successfully!"
-          
+
       - name: Set-up Toolchain
         run: |
-         mkdir -p ${{ github.workspace }}/toolchain
-         if [[ "${{ github.event.inputs.TOOLCHAIN_URL }}" == *.tar.gz ]]; then
-             wget -O clang-toolchain.tar.gz "${{ github.event.inputs.TOOLCHAIN_URL }}"
-             tar -xzf clang-toolchain.tar.gz -C ${{ github.workspace }}/toolchain
-             rm -f clang-toolchain.tar.gz
-         else
-             git clone --single-branch --depth=1 --no-tags ${{ github.event.inputs.TOOLCHAIN_URL }} ${{ github.workspace }}/toolchain
-         fi
+          mkdir -p ${{ github.workspace }}/toolchain
+          if [[ "${{ github.event.inputs.TOOLCHAIN_URL }}" == *.tar.gz ]]; then
+              wget -O clang-toolchain.tar.gz "${{ github.event.inputs.TOOLCHAIN_URL }}"
+              tar -xzf clang-toolchain.tar.gz -C ${{ github.workspace }}/toolchain
+              rm -f clang-toolchain.tar.gz
+          else
+              git clone --single-branch --depth=1 --no-tags ${{ github.event.inputs.TOOLCHAIN_URL }} ${{ github.workspace }}/toolchain
+          fi
 
       - name: Set environment variables
         run: |
@@ -135,118 +135,128 @@ jobs:
             KERNEL_SOURCE_URL="${KERNEL_SOURCE_URL%.git}"
           fi
           echo "KERNEL_SOURCE_URL=${KERNEL_SOURCE_URL}" >> $GITHUB_ENV
-         
+
       - name: Start Compilation
         run: |
-         mkdir -p ${{ env.OUTPUT_DIR }}
-         cd ${{ github.workspace }}/kernel
-         
-         export PATH="${{ env.CLANG_DIR }}/bin:$PATH"
-         
-         make_defconfig() {
-            start=$(date +"%s")
-            make -s ARCH=arm64 O=${{ env.OBJDIR }} ${{ github.event.inputs.CONFIG_FILE }} -j$(nproc --all)
-         }
-         
-         compile() {
-            make -j$(nproc --all) \
-            O=${{ env.OBJDIR }} \
-            ARCH=arm64 \
-            CC=clang \
-            KCFLAGS="-Wno-frame-larger-than -Wno-error=implicit-int -Wno-error=incompatible-function-pointer-types" \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
-            AR=llvm-ar \
-            LLVM_NM=llvm-nm \
-            OBJCOPY=llvm-objcopy \
-            LD=ld.lld \
-            NM=llvm-nm \
-            LLVM=1 \
-            LLVM_IAS=1 \
-            dtbs modules
-         }
+          mkdir -p ${{ env.OUTPUT_DIR }}
+          cd ${{ github.workspace }}/kernel
 
-         make_defconfig
-         compile
+          export PATH="${{ env.CLANG_DIR }}/bin:$PATH"
 
-         end=$(date +"%s")
-         diff=$((end - start))
-         echo -e "BUILD COMPLETED IN ${diff} SECONDS"
+          make_defconfig() {
+             start=$(date +"%s")
+             make -s ARCH=arm64 O=${{ env.OBJDIR }} ${{ github.event.inputs.CONFIG_FILE }} -j$(nproc --all)
+          }
+
+          compile() {
+             make -j$(nproc --all) \
+             O=${{ env.OBJDIR }} \
+             ARCH=arm64 \
+             CC=clang \
+             KCFLAGS="-Wno-frame-larger-than -Wno-error=implicit-int -Wno-error=incompatible-function-pointer-types" \
+             CROSS_COMPILE=aarch64-linux-gnu- \
+             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+             CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
+             AR=llvm-ar \
+             LLVM_NM=llvm-nm \
+             OBJCOPY=llvm-objcopy \
+             LD=ld.lld \
+             NM=llvm-nm \
+             LLVM=1 \
+             LLVM_IAS=1 \
+             Image dtbs modules
+          }
+
+          make_defconfig
+          compile
+
+          end=$(date +"%s")
+          diff=$((end - start))
+          echo -e "BUILD COMPLETED IN ${diff} SECONDS"
 
         continue-on-error: false
-         
+
       - name: Checking for outputs and packaging
         run: |
-         cd "${{ env.OBJDIR }}"
+          cd "${{ env.OBJDIR }}"
 
-         compiled_image="arch/arm64/boot/Image"
-         compiled_gz_image="arch/arm64/boot/Image.gz"
-         compiled_gz_dtb="arch/arm64/boot/Image.gz-dtb"
+          compiled_image="arch/arm64/boot/Image"
+          compiled_gz_image="arch/arm64/boot/Image.gz"
+          compiled_lz4_image="arch/arm64/boot/Image.lz4"
+          compiled_gz_dtb="arch/arm64/boot/Image.gz-dtb"
 
-         echo "========== KERNEL OUTPUT DEBUG =========="
-         echo "Current directory: $(pwd)"
-         echo "Checking available kernel images:"
-         find arch/arm64/boot -maxdepth 3 -type f \
-             \( -name "Image" -o -name "Image.gz" -o -name "Image.gz-dtb" \) -print
-         echo "========== END DEBUG =========="
+          echo "========== KERNEL OUTPUT DEBUG =========="
+          echo "Current directory: $(pwd)"
+          echo "Checking available kernel images:"
+          find arch/arm64/boot -maxdepth 3 -type f \
+              \( -name "Image" -o -name "Image.gz" -o -name "Image.lz4" -o -name "Image.gz-dtb" \) -print
+          echo "========== END DEBUG =========="
 
-         if [[ -f "${compiled_image}" || -f "${compiled_gz_image}" || -f "${compiled_gz_dtb}" ]]; then
-              git clone -q -b ${{ github.event.inputs.ANYKERNEL_BRANCH }} ${{ github.event.inputs.ANYKERNEL }} "${{ env.ANYKERNEL }}"
+          if [[ -f "${compiled_image}" || -f "${compiled_gz_image}" || -f "${compiled_lz4_image}" || -f "${compiled_gz_dtb}" ]]; then
+               git clone -q -b ${{ github.event.inputs.ANYKERNEL_BRANCH }} ${{ github.event.inputs.ANYKERNEL }} "${{ env.ANYKERNEL }}"
 
-              if [[ -f "${compiled_image}" ]]; then
-                  cp -f "${compiled_image}" "${{ env.ANYKERNEL }}/Image" || true
-                  cp -f "${compiled_image}" "${{ env.OUTPUT_DIR }}/Image" || true
-              elif [[ -f "${compiled_gz_image}" ]]; then
-                  cp -f "${compiled_gz_image}" "${{ env.ANYKERNEL }}/Image.gz" || true
-                  cp -f "${compiled_gz_image}" "${{ env.OUTPUT_DIR }}/Image.gz" || true
-              elif [[ -f "${compiled_gz_dtb}" ]]; then
-                  cp -f "${compiled_gz_dtb}" "${{ env.ANYKERNEL }}/Image.gz-dtb" || true
-                  cp -f "${compiled_gz_dtb}" "${{ env.OUTPUT_DIR }}/Image.gz-dtb" || true
-              fi
+               if [[ -f "${compiled_image}" ]]; then
+                   cp -f "${compiled_image}" "${{ env.ANYKERNEL }}/Image"
+                   cp -f "${compiled_image}" "${{ env.OUTPUT_DIR }}/Image"
+               elif [[ -f "${compiled_gz_image}" ]]; then
+                   cp -f "${compiled_gz_image}" "${{ env.ANYKERNEL }}/Image.gz"
+                   cp -f "${compiled_gz_image}" "${{ env.OUTPUT_DIR }}/Image.gz"
+               elif [[ -f "${compiled_lz4_image}" ]]; then
+                   cp -f "${compiled_lz4_image}" "${{ env.ANYKERNEL }}/Image.lz4"
+                   cp -f "${compiled_lz4_image}" "${{ env.OUTPUT_DIR }}/Image.lz4"
+               elif [[ -f "${compiled_gz_dtb}" ]]; then
+                   cp -f "${compiled_gz_dtb}" "${{ env.ANYKERNEL }}/Image.gz-dtb"
+                   cp -f "${compiled_gz_dtb}" "${{ env.OUTPUT_DIR }}/Image.gz-dtb"
+               fi
 
-              if ls arch/arm64/boot/dts/vendor/qcom/*.dtbo 1> /dev/null 2>&1; then
-                  python ${{ github.workspace }}/kernel/scripts/mkdtboimg.py create arch/arm64/boot/dtbo.img --page_size=4096 arch/arm64/boot/dts/vendor/qcom/*.dtbo
-              elif ls arch/arm64/boot/*.dtbo 1> /dev/null 2>&1; then
-                  python ${{ github.workspace }}/kernel/scripts/mkdtboimg.py create arch/arm64/boot/dtbo.img --page_size=4096 arch/arm64/boot/*.dtbo
-              fi
+               if ls arch/arm64/boot/dts/vendor/qcom/*.dtbo 1> /dev/null 2>&1; then
+                   python ${{ github.workspace }}/kernel/scripts/mkdtboimg.py create arch/arm64/boot/dtbo.img --page_size=4096 arch/arm64/boot/dts/vendor/qcom/*.dtbo
+               elif ls arch/arm64/boot/*.dtbo 1> /dev/null 2>&1; then
+                   python ${{ github.workspace }}/kernel/scripts/mkdtboimg.py create arch/arm64/boot/dtbo.img --page_size=4096 arch/arm64/boot/*.dtbo
+               fi
 
-              if [[ -f "arch/arm64/boot/dtbo.img" ]]; then
-                  cp -f "arch/arm64/boot/dtbo.img" "${{ env.ANYKERNEL }}/dtbo.img" || true
-                  cp -f "arch/arm64/boot/dtbo.img" "${{ env.OUTPUT_DIR }}/dtbo.img" || true
-              fi
+               if [[ -f "arch/arm64/boot/dtbo.img" ]]; then
+                   cp -f "arch/arm64/boot/dtbo.img" "${{ env.ANYKERNEL }}/dtbo.img" || true
+                   cp -f "arch/arm64/boot/dtbo.img" "${{ env.OUTPUT_DIR }}/dtbo.img" || true
+               fi
 
-              if [[ -f "arch/arm64/boot/dtb.img" ]]; then
-                  cp -f "arch/arm64/boot/dtb.img" "${{ env.ANYKERNEL }}/dtb.img" || true
-                  cp -f "arch/arm64/boot/dtb.img" "${{ env.OUTPUT_DIR }}/dtb.img" || true
-              elif [[ -f "arch/arm64/boot/dtb" ]]; then
-                  cp -f "arch/arm64/boot/dtb" "${{ env.ANYKERNEL }}/dtb" || true
-                  cp -f "arch/arm64/boot/dtb" "${{ env.OUTPUT_DIR }}/dtb" || true
-              elif ls arch/arm64/boot/dts/vendor/qcom/*.dtb 1> /dev/null 2>&1; then
-                  cat arch/arm64/boot/dts/vendor/qcom/*.dtb > arch/arm64/boot/dtb
-                  cp -f "arch/arm64/boot/dtb" "${{ env.ANYKERNEL }}/dtb" || true
-                  cp -f "arch/arm64/boot/dtb" "${{ env.OUTPUT_DIR }}/dtb" || true
-              fi
+               if [[ -f "arch/arm64/boot/dtb.img" ]]; then
+                   cp -f "arch/arm64/boot/dtb.img" "${{ env.ANYKERNEL }}/dtb.img" || true
+                   cp -f "arch/arm64/boot/dtb.img" "${{ env.OUTPUT_DIR }}/dtb.img" || true
+               elif [[ -f "arch/arm64/boot/dtb" ]]; then
+                   cp -f "arch/arm64/boot/dtb" "${{ env.ANYKERNEL }}/dtb" || true
+                   cp -f "arch/arm64/boot/dtb" "${{ env.OUTPUT_DIR }}/dtb" || true
+               elif ls arch/arm64/boot/dts/vendor/qcom/*.dtb 1> /dev/null 2>&1; then
+                   cat arch/arm64/boot/dts/vendor/qcom/*.dtb > arch/arm64/boot/dtb
+                   cp -f "arch/arm64/boot/dtb" "${{ env.ANYKERNEL }}/dtb" || true
+                   cp -f "arch/arm64/boot/dtb" "${{ env.OUTPUT_DIR }}/dtb" || true
+               fi
 
-              mkdir -p "${{ env.ANYKERNEL }}/modules/system/lib/modules"
-              find . -name "*.ko" -exec cp {} "${{ env.ANYKERNEL }}/modules/system/lib/modules/" \;
-              find . -name "*.ko" -exec cp {} "${{ env.OUTPUT_DIR }}/" \;
+               mkdir -p "${{ env.ANYKERNEL }}/modules/system/lib/modules"
+               find . -name "*.ko" -exec cp {} "${{ env.ANYKERNEL }}/modules/system/lib/modules/" \;
+               find . -name "*.ko" -exec cp {} "${{ env.OUTPUT_DIR }}/" \;
 
-              cd "${{ env.ANYKERNEL }}"
-              zip -r AnyKernel.zip *
-              mv -- "AnyKernel.zip" "${{ env.ZIP_NAME }}"
-              mv -- "${{ env.ANYKERNEL }}/${{ env.ZIP_NAME }}" "${{ env.OUTPUT_DIR }}/${{ env.ZIP_NAME }}"
-              rm -rf "${{ env.ANYKERNEL }}"
-         else
-              echo "ERROR: Some output is missing!"
-              echo "Available files in arch/arm64/boot:"
-              find arch/arm64/boot -maxdepth 3 -type f -print
+               cd "${{ env.ANYKERNEL }}"
+               zip -r AnyKernel.zip *
+               mv -- "AnyKernel.zip" "${{ env.ZIP_NAME }}"
+               mv -- "${{ env.ZIP_NAME }}" "${{ env.OUTPUT_DIR }}/${{ env.ZIP_NAME }}"
+               rm -rf "${{ env.ANYKERNEL }}"
+          else
+               echo "ERROR: Kernel image output is missing!"
+               echo "Available files in arch/arm64/boot:"
+               find arch/arm64/boot -maxdepth 3 -type f -print
+               exit 1
+          fi
+
+          zip_file=$(find "${{ env.OUTPUT_DIR }}" -name '${{ github.event.inputs.KERNEL_NAME }}*.zip' -print -quit)
+
+          if [[ -z "${zip_file}" ]]; then
+              echo "ERROR: AnyKernel ZIP was not created!"
               exit 1
-         fi
+          fi
 
-         zip_file=$(find ${{ env.OUTPUT_DIR }} -name '${{ github.event.inputs.KERNEL_NAME }}*.zip' -print -quit)
-         echo "ZIP_NAME=$(basename "$zip_file" .zip)" >> $GITHUB_ENV
-         echo "RELEASE_DATE=$(date +'%B %-d, %Y %H:%M')" >> $GITHUB_ENV
+          echo "ZIP_NAME=$(basename "$zip_file" .zip)" >> $GITHUB_ENV
+          echo "RELEASE_DATE=$(date +'%B %-d, %Y %H:%M')" >> $GITHUB_ENV
 
       - name: Upload files to repository releases page
         uses: softprops/action-gh-release@v1
