@@ -179,12 +179,19 @@ jobs:
       - name: Checking for outputs and packaging
         run: |
          cd "${{ env.OBJDIR }}"
-         
+
          compiled_image="arch/arm64/boot/Image"
          compiled_gz_image="arch/arm64/boot/Image.gz"
          compiled_gz_dtb="arch/arm64/boot/Image.gz-dtb"
-           
-         if [[ -f ${compiled_image} || -f ${compiled_gz_image} || -f ${compiled_gz_dtb} ]]; then
+
+         echo "========== KERNEL OUTPUT DEBUG =========="
+         echo "Current directory: $(pwd)"
+         echo "Checking available kernel images:"
+         find arch/arm64/boot -maxdepth 3 -type f \
+             \( -name "Image" -o -name "Image.gz" -o -name "Image.gz-dtb" \) -print
+         echo "========== END DEBUG =========="
+
+         if [[ -f "${compiled_image}" || -f "${compiled_gz_image}" || -f "${compiled_gz_dtb}" ]]; then
               git clone -q -b ${{ github.event.inputs.ANYKERNEL_BRANCH }} ${{ github.event.inputs.ANYKERNEL }} "${{ env.ANYKERNEL }}"
 
               if [[ -f "${compiled_image}" ]]; then
@@ -197,7 +204,7 @@ jobs:
                   cp -f "${compiled_gz_dtb}" "${{ env.ANYKERNEL }}/Image.gz-dtb" || true
                   cp -f "${compiled_gz_dtb}" "${{ env.OUTPUT_DIR }}/Image.gz-dtb" || true
               fi
-              
+
               if ls arch/arm64/boot/dts/vendor/qcom/*.dtbo 1> /dev/null 2>&1; then
                   python ${{ github.workspace }}/kernel/scripts/mkdtboimg.py create arch/arm64/boot/dtbo.img --page_size=4096 arch/arm64/boot/dts/vendor/qcom/*.dtbo
               elif ls arch/arm64/boot/*.dtbo 1> /dev/null 2>&1; then
@@ -232,9 +239,11 @@ jobs:
               rm -rf "${{ env.ANYKERNEL }}"
          else
               echo "ERROR: Some output is missing!"
+              echo "Available files in arch/arm64/boot:"
+              find arch/arm64/boot -maxdepth 3 -type f -print
               exit 1
          fi
-         
+
          zip_file=$(find ${{ env.OUTPUT_DIR }} -name '${{ github.event.inputs.KERNEL_NAME }}*.zip' -print -quit)
          echo "ZIP_NAME=$(basename "$zip_file" .zip)" >> $GITHUB_ENV
          echo "RELEASE_DATE=$(date +'%B %-d, %Y %H:%M')" >> $GITHUB_ENV
