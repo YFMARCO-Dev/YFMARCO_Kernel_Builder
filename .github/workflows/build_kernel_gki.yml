@@ -59,8 +59,8 @@ jobs:
     permissions: write-all
     defaults:
       run:
-       shell: bash
-       working-directory: ${{ github.workspace }}
+        shell: bash
+        working-directory: ${{ github.workspace }}
 
     steps:
       - name: Set-up environment
@@ -70,7 +70,7 @@ jobs:
           sudo apt-get install -y build-essential bc gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi libssl-dev libfl-dev
           sudo apt-get install -y curl git ftp lftp wget libarchive-tools ccache python-is-python3
           sudo apt-get install -y zip unzip tar gzip bzip2 rar unrar cpio jq python3-pip
-          
+
       - name: Cloning Kernel Source
         run: |
           git clone --single-branch --depth=1 --no-tags https://$(printf %s "${{ secrets.KERNEL_USERNAME }}" | python -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.stdin.read().strip(), safe=""))'):$(printf %s "${{ secrets.KERNEL_TOKEN }}" | python -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.stdin.read().strip(), safe=""))')@$(echo "${{ github.event.inputs.KERNEL_SOURCE }}" | sed 's~https://~~') -b ${{ github.event.inputs.KERNEL_BRANCH }} ${{ github.workspace }}/kernel
@@ -81,17 +81,40 @@ jobs:
 
           cd ${{ github.workspace }}/kernel
           git submodule update --init --recursive
-          
+
+          # Verify KernelSU-Next submodule
+          if [ ! -f KernelSU-Next/kernel/Kconfig ]; then
+              echo "ERROR: KernelSU-Next submodule is missing or not initialized!"
+              exit 1
+          fi
+
+          # Create KernelSU-Next symlink
+          if [ -L drivers/kernelsu ]; then
+              rm drivers/kernelsu
+          fi
+
+          if [ ! -e drivers/kernelsu ]; then
+              ln -s ../../KernelSU-Next/kernel drivers/kernelsu
+          fi
+
+          # Verify KernelSU Kconfig
+          if [ ! -f drivers/kernelsu/Kconfig ]; then
+              echo "ERROR: drivers/kernelsu/Kconfig not found!"
+              exit 1
+          fi
+
+          echo "KernelSU-Next integration verified successfully!"
+
       - name: Set-up Toolchain
         run: |
-         mkdir -p ${{ github.workspace }}/toolchain
-         if [[ "${{ github.event.inputs.TOOLCHAIN_URL }}" == *.tar.gz ]]; then
-             wget -O clang-toolchain.tar.gz "${{ github.event.inputs.TOOLCHAIN_URL }}"
-             tar -xzf clang-toolchain.tar.gz -C ${{ github.workspace }}/toolchain
-             rm -f clang-toolchain.tar.gz
-         else
-             git clone --single-branch --depth=1 --no-tags ${{ github.event.inputs.TOOLCHAIN_URL }} ${{ github.workspace }}/toolchain
-         fi
+          mkdir -p ${{ github.workspace }}/toolchain
+          if [[ "${{ github.event.inputs.TOOLCHAIN_URL }}" == *.tar.gz ]]; then
+              wget -O clang-toolchain.tar.gz "${{ github.event.inputs.TOOLCHAIN_URL }}"
+              tar -xzf clang-toolchain.tar.gz -C ${{ github.workspace }}/toolchain
+              rm -f clang-toolchain.tar.gz
+          else
+              git clone --single-branch --depth=1 --no-tags ${{ github.event.inputs.TOOLCHAIN_URL }} ${{ github.workspace }}/toolchain
+          fi
 
       - name: Set environment variables
         run: |
@@ -108,56 +131,56 @@ jobs:
             KERNEL_SOURCE_URL="${KERNEL_SOURCE_URL%.git}"
           fi
           echo "KERNEL_SOURCE_URL=${KERNEL_SOURCE_URL}" >> $GITHUB_ENV
-         
+
       - name: Start Compilation
         run: |
-         mkdir -p ${{ env.OUTPUT_DIR }}
-         cd ${{ github.workspace }}/kernel
-         
-         export PATH="${{ env.CLANG_DIR }}/bin:$PATH"
-         
-         make_defconfig() {
-            start=$(date +"%s")
-            make -s ARCH=arm64 O=${{ env.OBJDIR }} ${{ github.event.inputs.CONFIG_FILE }} -j$(nproc --all)
-         }
-         
-         compile() {
-            make -j$(nproc --all) \
-            O=${{ env.OBJDIR }} \
-            ARCH=arm64 \
-            CC=clang \
-            KCFLAGS="-Wno-frame-larger-than -Wno-error=implicit-int -Wno-error=incompatible-function-pointer-types" \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
-            AR=llvm-ar \
-            LLVM_NM=llvm-nm \
-            OBJCOPY=llvm-objcopy \
-            LD=ld.lld \
-            NM=llvm-nm \
-            LLVM=1 \
-            LLVM_IAS=1 \
-            dtbs modules
-         }
+          mkdir -p ${{ env.OUTPUT_DIR }}
+          cd ${{ github.workspace }}/kernel
 
-         make_defconfig
-         compile
+          export PATH="${{ env.CLANG_DIR }}/bin:$PATH"
 
-         end=$(date +"%s")
-         diff=$((end - start))
-         echo -e "BUILD COMPLETED IN ${diff} SECONDS"
+          make_defconfig() {
+             start=$(date +"%s")
+             make -s ARCH=arm64 O=${{ env.OBJDIR }} ${{ github.event.inputs.CONFIG_FILE }} -j$(nproc --all)
+          }
+
+          compile() {
+             make -j$(nproc --all) \
+             O=${{ env.OBJDIR }} \
+             ARCH=arm64 \
+             CC=clang \
+             KCFLAGS="-Wno-frame-larger-than -Wno-error=implicit-int -Wno-error=incompatible-function-pointer-types" \
+             CROSS_COMPILE=aarch64-linux-gnu- \
+             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+             CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
+             AR=llvm-ar \
+             LLVM_NM=llvm-nm \
+             OBJCOPY=llvm-objcopy \
+             LD=ld.lld \
+             NM=llvm-nm \
+             LLVM=1 \
+             LLVM_IAS=1 \
+             dtbs modules
+          }
+
+          make_defconfig
+          compile
+
+          end=$(date +"%s")
+          diff=$((end - start))
+          echo -e "BUILD COMPLETED IN ${diff} SECONDS"
 
         continue-on-error: false
-         
+
       - name: Checking for outputs and packaging
         run: |
-         cd "${{ env.OBJDIR }}"
-         
-         compiled_image="arch/arm64/boot/Image"
-         compiled_gz_image="arch/arm64/boot/Image.gz"
-         compiled_gz_dtb="arch/arm64/boot/Image.gz-dtb"
-           
-         if [[ -f ${compiled_image} || -f ${compiled_gz_image} || -f ${compiled_gz_dtb} ]]; then
+          cd "${{ env.OBJDIR }}"
+
+          compiled_image="arch/arm64/boot/Image"
+          compiled_gz_image="arch/arm64/boot/Image.gz"
+          compiled_gz_dtb="arch/arm64/boot/Image.gz-dtb"
+
+          if [[ -f ${compiled_image} || -f ${compiled_gz_image} || -f ${compiled_gz_dtb} ]]; then
               git clone -q -b ${{ github.event.inputs.ANYKERNEL_BRANCH }} ${{ github.event.inputs.ANYKERNEL }} "${{ env.ANYKERNEL }}"
 
               if [[ -f "${compiled_image}" ]]; then
@@ -170,7 +193,7 @@ jobs:
                   cp -f "${compiled_gz_dtb}" "${{ env.ANYKERNEL }}/Image.gz-dtb" || true
                   cp -f "${compiled_gz_dtb}" "${{ env.OUTPUT_DIR }}/Image.gz-dtb" || true
               fi
-              
+
               if ls arch/arm64/boot/dts/vendor/qcom/*.dtbo 1> /dev/null 2>&1; then
                   python ${{ github.workspace }}/kernel/scripts/mkdtboimg.py create arch/arm64/boot/dtbo.img --page_size=4096 arch/arm64/boot/dts/vendor/qcom/*.dtbo
               elif ls arch/arm64/boot/*.dtbo 1> /dev/null 2>&1; then
@@ -203,14 +226,14 @@ jobs:
               mv -- "AnyKernel.zip" "${{ env.ZIP_NAME }}"
               mv -- "${{ env.ANYKERNEL }}/${{ env.ZIP_NAME }}" "${{ env.OUTPUT_DIR }}/${{ env.ZIP_NAME }}"
               rm -rf "${{ env.ANYKERNEL }}"
-         else
+          else
               echo "ERROR: Some output is missing!"
               exit 1
-         fi
-         
-         zip_file=$(find ${{ env.OUTPUT_DIR }} -name '${{ github.event.inputs.KERNEL_NAME }}*.zip' -print -quit)
-         echo "ZIP_NAME=$(basename "$zip_file" .zip)" >> $GITHUB_ENV
-         echo "RELEASE_DATE=$(date +'%B %-d, %Y %H:%M')" >> $GITHUB_ENV
+          fi
+
+          zip_file=$(find ${{ env.OUTPUT_DIR }} -name '${{ github.event.inputs.KERNEL_NAME }}*.zip' -print -quit)
+          echo "ZIP_NAME=$(basename "$zip_file" .zip)" >> $GITHUB_ENV
+          echo "RELEASE_DATE=$(date +'%B %-d, %Y %H:%M')" >> $GITHUB_ENV
 
       - name: Upload files to repository releases page
         uses: softprops/action-gh-release@v1
